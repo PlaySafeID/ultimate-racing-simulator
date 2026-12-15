@@ -1,7 +1,7 @@
 /**
  * Who gets in.
  *
- * PlaySafe ID reports a standing and an age band. What to do about them is the
+ * PlaySafe ID reports two standings and an age band. What to do about them is the
  * partner's policy, and this file is that policy. The vocabulary comes from
  * playsafe.ts, so a partner changing their rules edits here and a partner tracking
  * an API change edits there.
@@ -59,10 +59,9 @@ export async function decide(world: World, psid: string | undefined): Promise<De
     return { admitted: false, reason: "UNAVAILABLE", ageBand: null };
   }
 
-  // A 404 on a PSID we have stored most likely means the player withdrew consent.
-  // Signing in again does not restore it; only the player can, from the User
-  // Portal. So this answers NONE, and the sign-in path has to cope with being
-  // refused.
+  // A 404 on a PSID we have stored most likely means the player switched this
+  // application off. Signing in again switches it back on, so this answers NONE and
+  // offers sign-in, and the sign-in path has to cope with being refused.
   if (lookup.read === "not-found") return { admitted: false, reason: "NONE", ageBand: null };
 
   // A value the published enums did not contain when this was written. Refuse and
@@ -75,10 +74,11 @@ export async function decide(world: World, psid: string | undefined): Promise<De
     return { admitted: false, reason: "UNAVAILABLE", ageBand: null };
   }
 
-  const { status, ageBand } = lookup;
+  const { networkStatus, partnerStatus, ageBand } = lookup;
 
-  // Every standing other than ACTIVE keeps a player out, and the refusal is the
-  // standing itself.
+  // A player gets in only when both standings are ACTIVE, and the refusal is the
+  // standing that is not: the network's first, then the partner's.
+  const status = networkStatus !== "ACTIVE" ? networkStatus : partnerStatus;
   if (status !== "ACTIVE") return { admitted: false, reason: status, ageBand };
 
   return decideOnAge(world, ageBand);

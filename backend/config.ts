@@ -42,7 +42,7 @@ function isLoopback(host: string): boolean {
 /** The authorisation server. Discovery reads its metadata from here. */
 export const ISSUER = new URL(env("PLAYSAFE_ISSUER", "https://auth.playsafeid.com"));
 
-export const API_BASE = env("PLAYSAFE_API_BASE", "https://api.playsafeid.com/v2");
+export const API_BASE = env("PLAYSAFE_API_BASE", "https://api.playsafeid.com/v3");
 
 export const CLIENT_ID = env("OAUTH_CLIENT_ID");
 export const CLIENT_SECRET = env("OAUTH_CLIENT_SECRET");

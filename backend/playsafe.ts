@@ -13,7 +13,7 @@ import { API_BASE, API_KEY, CLIENT_ID, CLIENT_SECRET, ISSUER, REDIRECT_URI } fro
 
 /**
  * Both scopes are required by GET /oauth/userinfo. No scope grants the age band:
- * that is granted on the partner account and arrives on the status lookup.
+ * that is granted on the partner account and arrives as `age` on the status lookup.
  *
  * An unrecognised scope is dropped rather than rejected, so a token can be issued
  * granting less than was asked for. completeSignIn logs what was granted.
@@ -150,9 +150,9 @@ export async function startSignIn(): Promise<StartedSignIn> {
  * player's consent for this application, which is what makes lookupStatus resolve
  * for them afterwards.
  *
- * userinfo returns accountStatus and ageBand too. They are not returned from here:
- * a standing read at sign-in is stale by the time anything would act on it, and
- * lookupStatus reads it live when it matters.
+ * userinfo returns networkStatus, partnerStatus and age too. They are not returned
+ * from here: a standing read at sign-in is stale by the time anything would act on
+ * it, and lookupStatus reads it live when it matters.
  */
 export async function completeSignIn(
   callbackUrl: URL,
@@ -182,8 +182,9 @@ export async function completeSignIn(
   const body = await readBody(response);
 
   if (!response.ok) {
-    // PS_14022 scope not granted, PS_14026 consent withdrawn, PS_14027 client
-    // unrecognised, PS_14029 token refused.
+    // PS_14022 scope not granted, PS_14026 the player switched this application off
+    // after the token was issued, PS_14027 client unrecognised, PS_14029 token
+    // refused, PS_14037 this account cannot sign in to this application.
     throw new PlaySafeError(`userinfo answered ${response.status}`, response.status, body);
   }
 
@@ -218,12 +219,26 @@ async function readBody(response: Response): Promise<Record<string, unknown>> {
 /**
  * Three outcomes rather than two. A value neither enum contained when this was
  * written is neither an answer nor an absence, and admission.ts fails closed on it.
+ *
+ * networkStatus is the player's standing across PlaySafe ID. partnerStatus says
+ * whether a ban this partner reported is in force, and carries networkStatus for a
+ * LOCKED, REAUTH or UNVERIFIED player. ageBand is null when this partner is not
+ * granted it, which is `age: null` on the wire.
  */
 export type StatusLookup =
-  | { read: "ok"; status: AccountStatus; ageBand: AgeBand | null }
+  | {
+      read: "ok";
+      networkStatus: AccountStatus;
+      partnerStatus: AccountStatus;
+      ageBand: AgeBand | null;
+    }
   /** A 404, which is deliberately opaque about why. */
   | { read: "not-found"; code: string }
-  | { read: "unrecognised"; field: "status" | "ageBand"; value: string };
+  | {
+      read: "unrecognised";
+      field: "networkStatus" | "partnerStatus" | "age" | "ageBand";
+      value: string;
+    };
 
 /**
  * The live status read, authenticated with the partner API key rather than a
@@ -233,14 +248,15 @@ export type StatusLookup =
  * a Steam or Xbox account.
  */
 export async function lookupStatus(psid: string): Promise<StatusLookup> {
-  const response = await fetch(`${API_BASE}/user/PSID/${encodeURIComponent(psid)}`, {
+  const response = await fetch(`${API_BASE}/users/PSID/${encodeURIComponent(psid)}`, {
     headers: { "X-Api-Key": API_KEY },
   });
   const body = await readBody(response);
 
   // A 404 does not say whether the PSID is unknown, has never signed into this
-  // partner, or withdrew consent, so nobody can probe for who holds a PlaySafe ID.
-  // For a PSID this backend has stored, the realistic cause is withdrawn consent.
+  // partner, or was switched off, so nobody can probe for who holds a PlaySafe ID.
+  // For a PSID this backend has stored, the realistic cause is the player having
+  // switched this application off.
   if (response.status === 404) {
     return { read: "not-found", code: String(body.code ?? "PS_14015") };
   }
@@ -251,21 +267,32 @@ export async function lookupStatus(psid: string): Promise<StatusLookup> {
 
   // Absent is treated as unrecognised rather than coerced, so the value that
   // reaches the log is the one that arrived. admission.ts fails closed on it.
-  const status = body.status;
-  if (typeof status !== "string" || !isAccountStatus(status)) {
-    return { read: "unrecognised", field: "status", value: describeValue(status) };
+  const networkStatus = body.networkStatus;
+  if (typeof networkStatus !== "string" || !isAccountStatus(networkStatus)) {
+    return { read: "unrecognised", field: "networkStatus", value: describeValue(networkStatus) };
   }
 
-  // ageBand is optional: absent or null means this partner is not granted it.
-  const raw = body.ageBand ?? null;
-  if (raw === null) {
-    return { read: "ok", status, ageBand: null };
+  const partnerStatus = body.partnerStatus;
+  if (typeof partnerStatus !== "string" || !isAccountStatus(partnerStatus)) {
+    return { read: "unrecognised", field: "partnerStatus", value: describeValue(partnerStatus) };
   }
+
+  // age is optional: absent or null means this partner is not granted the band.
+  // Otherwise it holds ageBand and inFamily, and only ageBand is read here.
+  const age = body.age ?? null;
+  if (age === null) {
+    return { read: "ok", networkStatus, partnerStatus, ageBand: null };
+  }
+  if (typeof age !== "object" || Array.isArray(age)) {
+    return { read: "unrecognised", field: "age", value: describeValue(age) };
+  }
+
+  const raw = (age as Record<string, unknown>).ageBand;
   if (typeof raw !== "string" || !isAgeBand(raw)) {
     return { read: "unrecognised", field: "ageBand", value: describeValue(raw) };
   }
 
-  return { read: "ok", status, ageBand: raw };
+  return { read: "ok", networkStatus, partnerStatus, ageBand: raw };
 }
 
 /** A value for a log line, where the point is what arrived rather than its type. */
