@@ -43,7 +43,7 @@ Nine steps, each linking to the code that does it.
 
 | #   | Do this                                                                            | Code                                                              |
 | --- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| 1   | Register an OAuth client with your callback URL, and get a Website API key          | [Partner Portal](https://docs.playsafeid.com/docs/partner-portal) |
+| 1   | Register your OAuth callback with PlaySafe ID, then create a v3 Website API key    | [Partner Portal](https://docs.playsafeid.com/docs/partner-portal) |
 | 2   | Read the OAuth 2 metadata and cache it after a successful response                 | [`oauthClient`](backend/playsafe.ts#L98)                          |
 | 3   | Send the player to an authorisation URL carrying PKCE, `state` and `audience`       | [`startSignIn`](backend/playsafe.ts#L123)                         |
 | 4   | Keep `state` and the PKCE verifier server side, keyed by the player who started it  | [`putSignIn`](backend/session.ts#L204)                            |
@@ -51,9 +51,19 @@ Nine steps, each linking to the code that does it.
 | 6   | Redeem the code, then spend the **access** token on `GET /oauth/userinfo`           | [`completeSignIn`](backend/playsafe.ts#L160)                      |
 | 7   | Store the PSID. Throw the standing and the age band away                           | [`attachPsid`](backend/session.ts#L161)                           |
 | 8   | On every gated action, read the standing live, with your API key                    | [`lookupStatus`](backend/playsafe.ts#L253)                        |
-| 9   | Decide who gets in. This step is yours, and PlaySafe ID has no opinion on it        | [`decide`](backend/admission.ts#L49)                              |
+| 9   | Require both statuses to be `ACTIVE` in protected worlds, then check any age rule  | [`decide`](backend/admission.ts#L49)                              |
 
 Steps 2, 3, 6 and 8 are every call this backend makes to PlaySafe ID.
+
+This example uses a Website key because the backend checks players by the PSID
+it received at sign-in. Use a Game Server key for checks tied to a particular
+game or for lookups by platform ID.
+
+For a return to your product after verification, ask PlaySafe ID to register
+your return URL and supply your partner code. Set `PLAYSAFE_PORTAL_URL` to
+`https://app.playsafeid.com/?partner=YOUR_PARTNER_CODE` with that code URL-encoded.
+The [onboarding link](https://docs.playsafeid.com/docs/sign-in-with-playsafe-id-oauth)
+is separate from the OAuth callback at `/playsafe/callback`.
 
 One backend file sits on no row above. [`scan.ts`](backend/scan.ts) draws a QR code
 so a sign-in started on a monitor can finish on a phone. It adds no step and changes
