@@ -90,14 +90,17 @@ export class PlaySafeError extends Error {
  * /.well-known/oauth-authorization-server; this flow requests no openid scope and
  * gets no ID token, so OIDC discovery would add nothing.
  *
- * Resolved on first use rather than at boot, so a network blip while starting does
- * not stop the server.
+ * Concurrent sign-ins share the same request. If it fails, the next sign-in
+ * retries discovery.
  */
 let discovered: Promise<client.Configuration> | undefined;
 
 function oauthClient(): Promise<client.Configuration> {
   discovered ??= client.discovery(ISSUER, CLIENT_ID, CLIENT_SECRET, undefined, {
     algorithm: "oauth2",
+  }).catch((error: unknown) => {
+    discovered = undefined;
+    throw error;
   });
   return discovered;
 }

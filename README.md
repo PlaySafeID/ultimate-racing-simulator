@@ -44,13 +44,13 @@ Nine steps, each linking to the code that does it.
 | #   | Do this                                                                            | Code                                                              |
 | --- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | 1   | Register an OAuth client with your callback URL, and get a Website API key          | [Partner Portal](https://docs.playsafeid.com/docs/partner-portal) |
-| 2   | Read the authorisation server's metadata once, as plain OAuth 2 and not OIDC        | [`oauthClient`](backend/playsafe.ts#L98)                          |
-| 3   | Send the player to an authorisation URL carrying PKCE, `state` and `audience`       | [`startSignIn`](backend/playsafe.ts#L120)                         |
+| 2   | Read the OAuth 2 metadata and cache it after a successful response                 | [`oauthClient`](backend/playsafe.ts#L98)                          |
+| 3   | Send the player to an authorisation URL carrying PKCE, `state` and `audience`       | [`startSignIn`](backend/playsafe.ts#L123)                         |
 | 4   | Keep `state` and the PKCE verifier server side, keyed by the player who started it  | [`putSignIn`](backend/session.ts#L204)                            |
 | 5   | On the callback, find the player from `state` alone, and spend it exactly once      | [`takeSignIn`](backend/session.ts#L226)                           |
-| 6   | Redeem the code, then spend the **access** token on `GET /oauth/userinfo`           | [`completeSignIn`](backend/playsafe.ts#L157)                      |
+| 6   | Redeem the code, then spend the **access** token on `GET /oauth/userinfo`           | [`completeSignIn`](backend/playsafe.ts#L160)                      |
 | 7   | Store the PSID. Throw the standing and the age band away                           | [`attachPsid`](backend/session.ts#L161)                           |
-| 8   | On every gated action, read the standing live, with your API key                    | [`lookupStatus`](backend/playsafe.ts#L250)                        |
+| 8   | On every gated action, read the standing live, with your API key                    | [`lookupStatus`](backend/playsafe.ts#L253)                        |
 | 9   | Decide who gets in. This step is yours, and PlaySafe ID has no opinion on it        | [`decide`](backend/admission.ts#L49)                              |
 
 Steps 2, 3, 6 and 8 are every call this backend makes to PlaySafe ID.
