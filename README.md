@@ -56,7 +56,7 @@ Nine steps, each linking to the code that does it.
 Steps 2, 3, 6 and 8 are every call this backend makes to PlaySafe ID.
 
 This example uses a Website key because the backend checks players by the PSID
-it received at sign-in. Use a Game Server key for checks tied to a particular
+it received at sign-in. Use a Game key for checks tied to a particular
 game or for lookups by platform ID.
 
 For a return to your product after verification, ask PlaySafe ID to register
