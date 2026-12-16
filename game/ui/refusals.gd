@@ -88,25 +88,48 @@ const TABLE := {
 		"act": "Try again",
 		"go": "retry",
 		"body": [
-			"PlaySafe ID could not be reached.",
+			"The game could not check your PlaySafe ID status.",
 			"Please try again shortly.",
+		],
+	},
+}
+
+## The operator needs to fix these checks. Signing in or retrying cannot help.
+const CHECK_ISSUES := {
+	"PS_14038": {
+		"head": "API key version mismatch",
+		"go": "close",
+		"body": [
+			"The game's PlaySafe ID key is for a different API version.",
+		],
+	},
+	"API_CONFIGURATION": {
+		"head": "Game setup error",
+		"go": "close",
+		"body": [
+			"The game could not check your PlaySafe ID status.",
+			"The game operator needs to check the API URL and key permissions.",
+		],
+	},
+	"AGE_UNAVAILABLE": {
+		"head": "Age check unavailable",
+		"go": "close",
+		"body": [
+			"PlaySafe ID did not return the age band this lobby requires.",
 		],
 	},
 }
 
 ## Failures that are ours rather than PlaySafe ID's, and so not in the table above.
 ##
-## The nine reasons are answers from `POST /play`. These two are what it means for that
-## call not to arrive at all, and they must never borrow PlaySafe ID's name: a request
-## that never reached our own backend reached PlaySafe ID even less, and for a world
-## requiring no PlaySafe ID there was nothing to ask in the first place.
+## Neither a lost connection nor an expired session is a refusal from PlaySafe ID.
 const LOCAL := {
 	"offline": {
 		"head": "Cannot reach the game",
 		"act": "Try again",
 		"go": "retry",
 		"body": [
-			"The game's own backend did not answer.",
+			"The game backend did not respond.",
 		],
 	},
 	"expired": {
@@ -120,23 +143,29 @@ const LOCAL := {
 }
 
 ## The copy for a failure to reach the backend. `status` is the HTTP code, or 0 when
-## nothing answered.
+## the game received no response.
 static func local(status: int) -> Dictionary:
 	var found: Dictionary = LOCAL["expired"] if status == 401 else LOCAL["offline"]
 
 	var copy := found.duplicate()
-	copy["code"] = "no answer from the game backend" if status == 0 else "game backend said HTTP %d" % status
+	copy["code"] = "no response from the game backend" if status == 0 else "game backend returned HTTP %d" % status
 	return copy
 
-## The modal copy for one decision, with the wire values shown underneath it, so an
-## integrator reading over a player's shoulder can see which `reason` and which
-## `ageBand` produced the screen.
+## Only show a diagnostic the backend identified. A null band alone says
+## nothing about whether a status check ran or why it failed.
 static func spec(decision: Dictionary) -> Dictionary:
 	var reason := String(decision.get("reason", "UNAVAILABLE"))
+	var issue := String(decision.get("issue", ""))
 	var found: Dictionary = TABLE.get(reason, TABLE["UNAVAILABLE"])
+	var code := "reason %s" % reason
+	if reason == "UNAVAILABLE" and CHECK_ISSUES.has(issue):
+		found = CHECK_ISSUES[issue]
+		code += ", %s" % issue
+	elif decision.get("ageBand") != null:
+		code += ", age band %s" % decision.ageBand
 
 	var copy := found.duplicate()
-	copy["code"] = _code(reason, decision)
+	copy["code"] = code
 
 	# No action means one centred Close, rather than a Cancel on the left with empty
 	# space beside it where an offer used to be.
@@ -144,9 +173,3 @@ static func spec(decision: Dictionary) -> Dictionary:
 		copy["cancel"] = "Close"
 
 	return copy
-
-static func _code(reason: String, decision: Dictionary) -> String:
-	var band: Variant = decision.get("ageBand")
-	if band != null:
-		return "reason %s, age band %s" % [reason, band]
-	return "reason %s, age band not disclosed" % reason

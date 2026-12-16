@@ -258,13 +258,7 @@ async function play(session: Session, req: IncomingMessage, res: ServerResponse)
   if (!world) return json(res, 400, { error: "unknown world" });
 
   const decision = await decide(world, session.psid);
-  if (!decision.admitted) {
-    return json(res, 200, {
-      admitted: false,
-      reason: decision.reason,
-      ageBand: decision.ageBand,
-    });
-  }
+  if (!decision.admitted) return json(res, 200, decision);
 
   // Checked last, so a player who would have been refused anyway hears the more
   // useful reason. A full lobby is worth retrying; a permanent ban is not.

@@ -149,9 +149,9 @@ func refresh_player() -> Dictionary:
 
 ## Asks to enter a world. The only call that returns a standing.
 ##
-## Both outcomes arrive as `200`, because "may I play?" is a question with answers rather
-## than an operation that fails, which keeps every outcome on one code path. Answers
+## Both outcomes return HTTP 200. The response is
 ## `{ admitted: true, ticket, server, kickAt }` or `{ admitted: false, reason, ageBand }`.
+## An UNAVAILABLE refusal can also carry an issue for the game operator.
 ##
 ## Call it on the click, every time. Never cache what it says, and never disable a button
 ## because of what it said last time.

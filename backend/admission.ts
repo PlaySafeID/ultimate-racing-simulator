@@ -15,6 +15,7 @@ import {
   type AgeBand,
   describeFailure,
   lookupStatus,
+  PlaySafeError,
   type StatusLookup,
   verifiedUnderEighteen,
 } from "./playsafe.ts";
@@ -30,7 +31,7 @@ import type { World } from "./worlds.ts";
  */
 export type Reason =
   | AccountRefusal
-  /** No PSID held, so offer sign-in. Also the answer to a 404 (PS_14015). */
+  /** No PSID held, or the lookup returned PS_14015. Offer sign-in. */
   | "NONE"
   /** Not verified as under 18, at the world that admits only those who are. */
   | "WRONG_BAND"
@@ -38,9 +39,12 @@ export type Reason =
   /** PlaySafe ID could not be read. A protected world refuses on this. */
   | "UNAVAILABLE";
 
+/** Only these diagnostics can reach the game. Keep upstream error bodies in the backend. */
+type CheckIssue = "PS_14038" | "API_CONFIGURATION" | "AGE_UNAVAILABLE";
+
 export type Decision =
   | { admitted: true; ageBand: AgeBand | null }
-  | { admitted: false; reason: Reason; ageBand: AgeBand | null };
+  | { admitted: false; reason: Reason; ageBand: AgeBand | null; issue?: CheckIssue };
 
 /**
  * Reads the standing live and decides. Never cached: a player can be banned a
@@ -56,12 +60,18 @@ export async function decide(world: World, psid: string | undefined): Promise<De
     lookup = await lookupStatus(psid);
   } catch (error) {
     console.error(`[admission] status lookup failed: ${describeFailure(error)}`);
+    // A refused key or a missing API route needs the operator's attention.
+    // Signing in again or retrying the same request cannot repair either.
+    if (error instanceof PlaySafeError && [401, 403, 404].includes(error.httpStatus)) {
+      const issue = error.httpStatus === 403 && error.body.code === "PS_14038"
+        ? "PS_14038"
+        : "API_CONFIGURATION";
+      return { admitted: false, reason: "UNAVAILABLE", ageBand: null, issue };
+    }
     return { admitted: false, reason: "UNAVAILABLE", ageBand: null };
   }
 
-  // A 404 on a PSID we have stored most likely means the player switched this
-  // application off. Signing in again switches it back on, so this answers NONE and
-  // offers sign-in, and the sign-in path has to cope with being refused.
+  // A player who disconnected can restore the link by signing in again.
   if (lookup.read === "not-found") return { admitted: false, reason: "NONE", ageBand: null };
 
   // A value the published enums did not contain when this was written. Refuse and
@@ -100,7 +110,7 @@ function decideOnAge(world: World, ageBand: AgeBand | null): Decision {
       "[admission] ageBand is null, so this partner is not granted it. " +
         "The under-18 world will refuse everyone until that is fixed.",
     );
-    return { admitted: false, reason: "UNAVAILABLE", ageBand };
+    return { admitted: false, reason: "UNAVAILABLE", ageBand, issue: "AGE_UNAVAILABLE" };
   }
 
   return verifiedUnderEighteen(ageBand)

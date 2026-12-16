@@ -72,12 +72,12 @@ export function verifiedUnderEighteen(ageBand: AgeBand): boolean {
   return ageBand !== "OVER_EIGHTEEN" && ageBand !== "UNSET";
 }
 
-/** PlaySafe ID answered with an error body. Carries it for the log. */
+/** Keep the PlaySafe ID error response for the backend log. */
 export class PlaySafeError extends Error {
   readonly httpStatus: number;
-  readonly body: unknown;
+  readonly body: Record<string, unknown>;
 
-  constructor(message: string, httpStatus: number, body: unknown) {
+  constructor(message: string, httpStatus: number, body: Record<string, unknown>) {
     super(message);
     this.name = "PlaySafeError";
     this.httpStatus = httpStatus;
@@ -90,14 +90,17 @@ export class PlaySafeError extends Error {
  * /.well-known/oauth-authorization-server; this flow requests no openid scope and
  * gets no ID token, so OIDC discovery would add nothing.
  *
- * Resolved on first use rather than at boot, so a network blip while starting does
- * not stop the server.
+ * Concurrent sign-ins share the same request. If it fails, the next sign-in
+ * retries discovery.
  */
 let discovered: Promise<client.Configuration> | undefined;
 
 function oauthClient(): Promise<client.Configuration> {
   discovered ??= client.discovery(ISSUER, CLIENT_ID, CLIENT_SECRET, undefined, {
     algorithm: "oauth2",
+  }).catch((error: unknown) => {
+    discovered = undefined;
+    throw error;
   });
   return discovered;
 }
@@ -146,9 +149,8 @@ export async function startSignIn(): Promise<StartedSignIn> {
  * Redeems the code for an access token and spends it on userinfo.
  *
  * The token is not kept. It lasts an hour, no refresh token is issued, and once
- * the PSID is stored this backend never needs it again. userinfo also records the
- * player's consent for this application, which is what makes lookupStatus resolve
- * for them afterwards.
+ * the PSID is stored this backend never needs it again. Calling userinfo links
+ * the player to the organisation, allowing subsequent status lookups.
  *
  * userinfo returns networkStatus, partnerStatus and age too. They are not returned
  * from here: a standing read at sign-in is stale by the time anything would act on
@@ -185,7 +187,7 @@ export async function completeSignIn(
     // PS_14022 scope not granted, PS_14026 the player switched this application off
     // after the token was issued, PS_14027 client unrecognised, PS_14029 token
     // refused, PS_14037 this account cannot sign in to this application.
-    throw new PlaySafeError(`userinfo answered ${response.status}`, response.status, body);
+    throw new PlaySafeError(`userinfo returned ${response.status}`, response.status, body);
   }
 
   // Checked rather than coerced. String(undefined) is the literal string
@@ -217,8 +219,8 @@ async function readBody(response: Response): Promise<Record<string, unknown>> {
 }
 
 /**
- * Three outcomes rather than two. A value neither enum contained when this was
- * written is neither an answer nor an absence, and admission.ts fails closed on it.
+ * Keep an unrecognised response distinct from a missing player. The game
+ * refuses entry when it cannot interpret a status or age band.
  *
  * networkStatus is the player's standing across PlaySafe ID. partnerStatus says
  * whether a ban this partner reported is in force, and carries networkStatus for a
@@ -232,8 +234,8 @@ export type StatusLookup =
       partnerStatus: AccountStatus;
       ageBand: AgeBand | null;
     }
-  /** A 404, which is deliberately opaque about why. */
-  | { read: "not-found"; code: string }
+  /** Only PS_14015 means this player is unavailable to the partner. */
+  | { read: "not-found"; code: "PS_14015" }
   | {
       read: "unrecognised";
       field: "networkStatus" | "partnerStatus" | "age" | "ageBand";
@@ -253,16 +255,13 @@ export async function lookupStatus(psid: string): Promise<StatusLookup> {
   });
   const body = await readBody(response);
 
-  // A 404 does not say whether the PSID is unknown, has never signed into this
-  // partner, or was switched off, so nobody can probe for who holds a PlaySafe ID.
-  // For a PSID this backend has stored, the realistic cause is the player having
-  // switched this application off.
-  if (response.status === 404) {
-    return { read: "not-found", code: String(body.code ?? "PS_14015") };
+  // A wrong base URL can also return 404. Only PS_14015 prompts sign-in.
+  if (response.status === 404 && body.code === "PS_14015") {
+    return { read: "not-found", code: body.code };
   }
 
   if (!response.ok) {
-    throw new PlaySafeError(`status lookup answered ${response.status}`, response.status, body);
+    throw new PlaySafeError(`status lookup returned ${response.status}`, response.status, body);
   }
 
   // Absent is treated as unrecognised rather than coerced, so the value that
