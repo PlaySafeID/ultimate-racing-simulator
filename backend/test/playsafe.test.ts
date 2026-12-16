@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-test("the next sign-in retries failed discovery and reuses a successful result", async (t) => {
+test("sign-ins retry failed discovery and share pending and successful requests", async (t) => {
   const issuer = "https://issuer.example";
   process.env.PLAYSAFE_ISSUER = issuer;
   process.env.OAUTH_CLIENT_ID = "example-client";
@@ -22,7 +22,11 @@ test("the next sign-in retries failed discovery and reuses a successful result",
   await assert.rejects(startSignIn(), /Discovery temporarily offline/);
   assert.equal(requests, 1);
 
+  // Finish both PKCE challenges in the same turn, before discovery can settle.
+  const digest = t.mock.method(crypto.subtle, "digest", async () => new ArrayBuffer(32));
   const [first, second] = await Promise.all([startSignIn(), startSignIn()]);
+  digest.mock.restore();
+  assert.equal(requests, 2);
   assert.equal(new URL(first.authorisationUrl).origin, issuer);
   assert.notEqual(first.state, second.state);
   await startSignIn();
